@@ -1,0 +1,340 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>바코드 스캐너</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f1213">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="바코드">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#0f1213;--card:#191d1f;--ink:#eef1ef;--sub:#9aa5a8;--line:#2b3235;--acc:#3fc79a;--acc-ink:#06241a;--warn:#ffb067;--bad:#ff8a80;--chip:#22292b}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+[hidden]{display:none!important}
+main{max-width:560px;margin:0 auto;padding:0 0 calc(40px + env(safe-area-inset-bottom))}
+.cam{position:relative;background:#000;height:42vh;min-height:240px;overflow:hidden;padding-top:env(safe-area-inset-top)}
+.cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.frame{position:absolute;left:8%;right:8%;top:50%;height:34%;transform:translateY(-50%);border:2px solid rgba(255,255,255,.75);border-radius:12px;box-shadow:0 0 0 2000px rgba(0,0,0,.35);transition:border-color .15s}
+.frame.hit{border-color:var(--acc);border-width:4px}
+.frame::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:rgba(255,80,80,.8)}
+.camMsg{position:absolute;left:0;right:0;bottom:10px;text-align:center;font-size:13px;color:#fff;text-shadow:0 1px 3px #000;padding:0 12px}
+.start{position:absolute;inset:0;margin:auto;width:200px;height:56px;border:0;border-radius:14px;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:17px;z-index:2}
+.pad{padding:12px 14px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-bottom:12px}
+h2{font-size:13px;font-weight:600;color:var(--sub);margin:0 0 8px}
+.code{display:flex;align-items:center;gap:10px}
+.code b{font-size:24px;font-variant-numeric:tabular-nums;letter-spacing:.03em;word-break:break-all}
+.code button{margin-left:auto;flex:none;border:1px solid var(--line);background:transparent;border-radius:8px;padding:6px 10px;font-size:13px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+.chip{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:13px}
+.chip.bad{color:var(--bad)}
+.note{font-size:13px;color:var(--warn);margin:8px 0 0}
+.pname{font-size:18px;font-weight:700;line-height:1.35;margin:0 0 8px}
+dl{margin:0;display:grid;grid-template-columns:76px 1fr;gap:5px 10px;font-size:15px}
+dt{color:var(--sub)}dd{margin:0;word-break:break-word}
+.from{font-size:12px;color:var(--sub);margin:8px 0 0}
+.links{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-top:12px}
+.links a{display:flex;align-items:center;justify-content:center;height:46px;border-radius:10px;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:15px;text-decoration:none}
+.links a.alt{background:var(--chip);color:var(--ink)}
+.manual{display:flex;gap:8px}
+.manual input{flex:1;min-width:0;height:46px;border:1px solid var(--line);border-radius:10px;background:var(--card);padding:0 12px;font-variant-numeric:tabular-nums}
+.manual button{height:46px;padding:0 16px;border:1px solid var(--line);border-radius:10px;background:var(--card);font-weight:600}
+.hist{list-style:none;margin:0;padding:0}
+.hist li{border-top:1px solid var(--line)}.hist li:first-child{border-top:0}
+.hist button{display:block;width:100%;text-align:left;background:transparent;border:0;padding:10px 0}
+.hist .n{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hist .c{display:block;font-size:13px;color:var(--sub);font-variant-numeric:tabular-nums}
+.hhead{display:flex;justify-content:space-between;align-items:center}
+.hhead button{border:0;background:transparent;color:var(--sub);font-size:13px;padding:0 0 8px}
+details{font-size:14px;color:var(--sub)}
+details summary{padding:4px 0}
+details p{margin:8px 0}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div class="cam">
+  <video id="v" playsinline muted autoplay></video>
+  <div class="frame" id="frame"></div>
+  <button class="start" id="start" type="button" hidden>카메라 켜기</button>
+  <div class="camMsg" id="camMsg">카메라를 준비하는 중…</div>
+</div>
+
+<div class="pad">
+<section class="card" id="codeCard" hidden>
+  <h2>인식한 바코드</h2>
+  <div class="code"><b id="codeText"></b><button type="button" id="copyBtn">복사</button></div>
+  <div class="chips" id="chips"></div>
+  <p class="note" id="codeNote" hidden></p>
+  <div id="info" hidden></div>
+  <div class="links" id="links" hidden>
+    <a id="lNaver" target="_blank" rel="noopener">네이버쇼핑</a>
+    <a id="lCoupang" class="alt" target="_blank" rel="noopener">쿠팡</a>
+    <a id="lGoogle" class="alt" target="_blank" rel="noopener">구글</a>
+  </div>
+</section>
+
+<form class="manual card" id="manual">
+  <input id="num" inputmode="numeric" autocomplete="off" placeholder="번호 직접 입력 (8~14자리)" aria-label="바코드 번호">
+  <button type="submit">확인</button>
+</form>
+
+<section class="card" id="histCard" hidden>
+  <div class="hhead"><h2>최근 스캔</h2><button type="button" id="clearBtn">기록 지우기</button></div>
+  <ul class="hist" id="hist"></ul>
+</section>
+
+<details class="card">
+  <summary>설정: 식품안전나라 API 키</summary>
+  <p>키를 넣으면 국내 식품은 상품명·제조사가 자동으로 뜹니다. 키는 이 폰의 브라우저에만 저장됩니다.</p>
+  <form class="manual" id="keyForm">
+    <input id="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="인증키" aria-label="식품안전나라 인증키">
+    <button type="submit">저장</button>
+  </form>
+  <p id="keyMsg"></p>
+</details>
+</div>
+</main>
+
+<script src="zxing.min.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var video=$("v"),camMsg=$("camMsg"),frame=$("frame");
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!=null)e.textContent=text;return e}
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+
+/* ---------- 숫자 해석 ---------- */
+var PFX=[[0,19,"미국·캐나다"],[20,29,"매장 자체 코드"],[30,39,"미국"],[40,49,"매장 자체 코드"],[50,59,"쿠폰"],[60,139,"미국·캐나다"],
+[200,299,"매장 자체 코드"],[300,379,"프랑스"],[380,380,"불가리아"],[400,440,"독일"],[450,459,"일본"],[460,469,"러시아"],[471,471,"대만"],
+[480,480,"필리핀"],[489,489,"홍콩"],[490,499,"일본"],[500,509,"영국"],[520,521,"그리스"],[540,549,"벨기에·룩셈부르크"],[560,560,"포르투갈"],
+[570,579,"덴마크"],[590,590,"폴란드"],[600,601,"남아공"],[640,649,"핀란드"],[690,699,"중국"],[700,709,"노르웨이"],[729,729,"이스라엘"],
+[730,739,"스웨덴"],[750,750,"멕시코"],[754,755,"캐나다"],[760,769,"스위스"],[779,779,"아르헨티나"],[789,790,"브라질"],[800,839,"이탈리아"],
+[840,849,"스페인"],[858,858,"슬로바키아"],[859,859,"체코"],[868,869,"튀르키예"],[870,879,"네덜란드"],[880,880,"한국"],[884,884,"캄보디아"],
+[885,885,"태국"],[888,888,"싱가포르"],[890,890,"인도"],[893,893,"베트남"],[899,899,"인도네시아"],[900,919,"오스트리아"],[930,939,"호주"],
+[940,949,"뉴질랜드"],[955,955,"말레이시아"],[977,977,"정기간행물(ISSN)"],[978,979,"도서(ISBN)"]];
+function isGtin(s){return /^\d+$/.test(s)&&[8,12,13,14].indexOf(s.length)>=0}
+function checkOk(s){var sum=0,n=s.length;for(var i=0;i<n-1;i++){sum+=(+s[n-2-i])*(i%2===0?3:1)}return (10-sum%10)%10===+s[n-1]}
+function analyze(text,format){
+  var out={code:text,chips:[],note:"",gtin:false,store:false};
+  if(format)out.chips.push({t:format.replace(/_/g,"-")});
+  if(!isGtin(text)){out.note=/^\d+$/.test(text)?"상품 바코드(GTIN) 길이가 아닙니다. 물류용이거나 내부 관리 번호일 수 있습니다.":"숫자 상품코드가 아닌 내용입니다. 위 텍스트가 바코드에 담긴 전부입니다.";return out}
+  out.gtin=true;
+  var ok=checkOk(text);
+  out.chips.push({t:ok?"체크디지트 정상":"체크디지트 불일치",bad:!ok});
+  if(!ok)out.note="숫자가 잘못 입력됐을 수 있습니다.";
+  if(text.length===8){out.chips.push({t:"EAN-8 (소형 포장용)"});return out}
+  var s13=text.length===12?"0"+text:text.length===14?text.slice(1):text;
+  var p=+s13.slice(0,3),where="";
+  for(var i=0;i<PFX.length;i++)if(p>=PFX[i][0]&&p<=PFX[i][1]){where=PFX[i][2];break}
+  if(where){
+    out.chips.push({t:"등록 국가: "+where+" ("+s13.slice(0,3)+")"});
+    if(where==="매장 자체 코드"){out.store=true;out.note="매장이 자체로 붙인 코드입니다. 외부에는 정보가 없습니다."}
+    else if(!/ISBN|ISSN|쿠폰/.test(where)&&!out.note)out.note="등록 국가는 바코드를 발급받은 곳이며 원산지와 다를 수 있습니다.";
+  }
+  if(text.length===14)out.chips.push({t:"물류 단위(박스) 코드"});
+  return out;
+}
+
+/* ---------- 상품 조회 (키 있으면 식품안전나라, 그리고 Open Food Facts) ---------- */
+function timed(url,ms){
+  var c=new AbortController(),t=setTimeout(function(){c.abort()},ms);
+  return fetch(url,{signal:c.signal}).then(function(r){clearTimeout(t);if(!r.ok)throw new Error("http");return r.json()});
+}
+function foodSafety(code){
+  var key=store("fs-key");
+  if(!key)return Promise.resolve(null);
+  return timed("https://openapi.foodsafetykorea.go.kr/api/"+encodeURIComponent(key)+"/C005/json/1/3/BAR_CD="+code,7000).then(function(j){
+    var row=j&&j.C005&&j.C005.row&&j.C005.row[0];
+    if(!row)return null;
+    return {name:row.PRDLST_NM,maker:row.BSSH_NM,spec:"",cat:row.PRDLST_DCNM,extra:row.POG_DAYCNT?["유통기한",row.POG_DAYCNT]:null,from:"식품안전나라"};
+  }).catch(function(){return null});
+}
+function openFood(code){
+  return timed("https://world.openfoodfacts.org/api/v2/product/"+code+".json?fields=product_name,product_name_ko,brands,quantity,categories",7000).then(function(j){
+    var p=j&&j.status===1&&j.product;
+    if(!p)return null;
+    var name=p.product_name_ko||p.product_name;
+    if(!name)return null;
+    return {name:name,maker:p.brands||"",spec:p.quantity||"",cat:"",from:"Open Food Facts"};
+  }).catch(function(){return null});
+}
+async function lookup(code){return (await foodSafety(code))||(await openFood(code))}
+
+/* ---------- 화면 ---------- */
+var turn=0;
+async function show(code,format,fromHist){
+  var my=++turn,a=analyze(code,format);
+  $("codeCard").hidden=false;
+  $("codeText").textContent=a.code;
+  var ch=$("chips");ch.textContent="";
+  a.chips.forEach(function(c){ch.appendChild(el("span","chip"+(c.bad?" bad":""),c.t))});
+  $("codeNote").hidden=!a.note;$("codeNote").textContent=a.note;
+  var info=$("info");info.hidden=true;info.textContent="";
+  var searchable=a.gtin&&!a.store;
+  $("links").hidden=!searchable;
+  if(searchable){
+    var q=encodeURIComponent(code);
+    $("lNaver").href="https://search.shopping.naver.com/search/all?query="+q;
+    $("lCoupang").href="https://www.coupang.com/np/search?q="+q;
+    $("lGoogle").href="https://www.google.com/search?q="+q;
+  }
+  var cached=hist.filter(function(h){return h.code===code})[0];
+  var p=cached&&cached.p||null;
+  if(!p&&searchable){
+    info.hidden=false;info.appendChild(el("p","from","상품 정보를 찾는 중…"));
+    p=await lookup(code);
+    if(my!==turn)return;
+    info.textContent="";
+  }
+  if(p){
+    info.hidden=false;
+    info.style.marginTop="12px";
+    info.appendChild(el("p","pname",p.name));
+    var dl=el("dl");
+    [["제조·브랜드",p.maker],["규격",p.spec],["분류",p.cat]].concat(p.extra?[p.extra]:[]).forEach(function(r){
+      if(!r[1])return;dl.appendChild(el("dt",null,r[0]));dl.appendChild(el("dd",null,String(r[1])));
+    });
+    info.appendChild(dl);
+    info.appendChild(el("p","from","출처: "+p.from));
+  }else if(searchable){
+    info.hidden=false;
+    info.appendChild(el("p","from","등록된 상품 정보가 없습니다. 아래 버튼으로 검색해 보세요."));
+  }
+  putHist(code,format,p);
+}
+
+/* ---------- 기록 ---------- */
+var KEY="barcode-live-history-v1",hist=[];
+try{hist=JSON.parse(store(KEY)||"[]")||[]}catch(e){hist=[]}
+function putHist(code,format,p){
+  hist=hist.filter(function(h){return h.code!==code});
+  hist.unshift({code:code,format:format||"",p:p||null,at:Date.now()});
+  hist=hist.slice(0,100);store(KEY,JSON.stringify(hist));drawHist();
+}
+function drawHist(){
+  $("histCard").hidden=!hist.length;
+  var ul=$("hist");ul.textContent="";
+  hist.forEach(function(h){
+    var li=el("li"),b=el("button");b.type="button";
+    b.appendChild(el("span","n",h.p?h.p.name:h.code));
+    if(h.p)b.appendChild(el("span","c",h.code));
+    b.onclick=function(){show(h.code,h.format,true);window.scrollTo(0,0)};
+    li.appendChild(b);ul.appendChild(li);
+  });
+}
+
+/* ---------- 실시간 스캔 ---------- */
+var reader=null,hints=null,detector=null,canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
+function setup(){
+  var Z=window.ZXing;
+  if(Z){
+    hints=new Map();
+    hints.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E,Z.BarcodeFormat.CODE_128,Z.BarcodeFormat.ITF,Z.BarcodeFormat.QR_CODE]);
+    reader=new Z.MultiFormatReader();reader.setHints(hints);
+  }
+  if("BarcodeDetector" in window){try{detector=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","code_128","itf","qr_code"]})}catch(e){detector=null}}
+}
+function grab(maxW){
+  var vw=video.videoWidth,vh=video.videoHeight;
+  if(!vw||!vh)return false;
+  // 화면의 안내 틀과 같은 가운데 영역만 읽는다
+  var sw=vw*0.9,sh=vh*0.5,sx=(vw-sw)/2,sy=(vh-sh)/2;
+  var k=Math.min(1,maxW/sw);
+  canvas.width=Math.round(sw*k);canvas.height=Math.round(sh*k);
+  ctx.drawImage(video,sx,sy,sw,sh,0,0,canvas.width,canvas.height);
+  return true;
+}
+function zxDecode(){
+  var Z=window.ZXing,w=canvas.width,h=canvas.height;
+  var d=ctx.getImageData(0,0,w,h).data,lum=new Uint8ClampedArray(w*h);
+  for(var i=0,j=0;i<lum.length;i++,j+=4)lum[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
+  try{
+    var r=reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum,w,h))));
+    if(r&&r.getText())return {text:r.getText(),format:Z.BarcodeFormat[r.getBarcodeFormat()]};
+  }catch(e){}
+  return null;
+}
+async function scanOnce(tick){
+  if(detector){
+    try{var g=await detector.detect(video);if(g&&g.length)return {text:g[0].rawValue,format:String(g[0].format||"").toUpperCase()}}catch(e){}
+  }
+  if(reader&&grab(tick%2?1280:800))return zxDecode();
+  return null;
+}
+var running=false,last="",lastAt=0,cand="",candN=0,tick=0;
+async function loop(){
+  if(!running)return;
+  if(document.hidden||video.readyState<2){setTimeout(loop,300);return}
+  var r=await scanOnce(tick++);
+  if(r){
+    var t=r.text.trim(),strong=isGtin(t)?checkOk(t):false;
+    if(t===cand)candN++;else{cand=t;candN=1}
+    // 체크디지트가 맞으면 바로, 아니면 두 번 연속 같은 값일 때 확정
+    if((strong||candN>=2)&&(!isGtin(t)||strong)){
+      var now=Date.now();
+      if(t!==last||now-lastAt>4000){
+        last=t;lastAt=now;
+        frame.classList.add("hit");setTimeout(function(){frame.classList.remove("hit")},500);
+        if(navigator.vibrate)try{navigator.vibrate(60)}catch(e){}
+        show(t,r.format);
+      }else lastAt=now;
+    }
+  }
+  setTimeout(loop,r?250:90);
+}
+async function startCam(){
+  $("start").hidden=true;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camMsg.textContent="이 브라우저는 카메라를 지원하지 않습니다. 사파리에서 열어 주세요.";return}
+  try{
+    var s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}});
+    video.srcObject=s;
+    await video.play().catch(function(){});
+    camMsg.textContent="바코드를 틀 안에 비추면 자동으로 인식합니다";
+    if(!running){running=true;loop()}
+  }catch(e){
+    camMsg.textContent=e&&e.name==="NotAllowedError"?"카메라 권한이 꺼져 있습니다. 허용한 뒤 다시 눌러 주세요.":"카메라를 켜지 못했습니다. 다시 눌러 주세요.";
+    $("start").hidden=false;
+  }
+}
+document.addEventListener("visibilitychange",function(){
+  // 앱 전환 뒤 돌아오면 iOS가 스트림을 끊는 경우가 있어 다시 붙인다
+  if(!document.hidden){
+    var s=video.srcObject,live=s&&s.getVideoTracks().some(function(t){return t.readyState==="live"});
+    if(!live)startCam();else video.play().catch(function(){});
+  }
+});
+
+/* ---------- 입력 ---------- */
+$("start").onclick=startCam;
+$("manual").onsubmit=function(e){
+  e.preventDefault();
+  var v=$("num").value.replace(/\D/g,"");
+  if(v.length<8||v.length>14){$("num").focus();return}
+  $("num").blur();show(v,"");
+};
+$("copyBtn").onclick=function(){
+  var b=this;
+  try{navigator.clipboard.writeText($("codeText").textContent).then(function(){b.textContent="복사됨";setTimeout(function(){b.textContent="복사"},1200)},function(){})}catch(e){}
+};
+$("clearBtn").onclick=function(){hist=[];store(KEY,"[]");drawHist()};
+$("key").value=store("fs-key")||"";
+$("keyForm").onsubmit=function(e){
+  e.preventDefault();
+  store("fs-key",$("key").value.trim());
+  $("keyMsg").textContent=$("key").value.trim()?"저장했습니다. 다음 스캔부터 적용됩니다.":"키를 지웠습니다.";
+};
+setup();drawHist();startCam();
+})();
+</script>
+</body>
+</html>
