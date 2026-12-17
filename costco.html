@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>코스트코 스캔</title>
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#0f1213">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="코스트코 스캔">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root{--bg:#0f1213;--card:#191d1f;--ink:#eef1ef;--sub:#9aa5a8;--line:#2b3235;--acc:#3fc79a;--acc-ink:#06241a;--warn:#ffb067;--bad:#ff8a80;--chip:#22292b}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Noto Sans KR",sans-serif;-webkit-text-size-adjust:100%}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;touch-action:manipulation}
+[hidden]{display:none!important}
+main{max-width:560px;margin:0 auto;padding:0 0 calc(32px + env(safe-area-inset-bottom))}
+.top{display:flex;align-items:center;gap:10px;padding:calc(8px + env(safe-area-inset-top)) 14px 8px}
+.top b{font-size:17px}
+.top a{margin-left:auto;color:var(--sub);font-size:13px;text-decoration:none;border:1px solid var(--line);border-radius:8px;padding:5px 10px}
+.net{font-size:12px;border-radius:999px;padding:2px 9px;background:var(--chip);color:var(--sub)}
+.net.wait{color:var(--warn)}
+.cam{position:relative;background:#000;height:30vh;min-height:190px;overflow:hidden}
+.cam video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.frame{position:absolute;left:8%;right:8%;top:50%;height:44%;transform:translateY(-50%);border:2px solid rgba(255,255,255,.75);border-radius:12px;box-shadow:0 0 0 2000px rgba(0,0,0,.35)}
+.frame.hit{border-color:var(--acc);border-width:4px}
+.frame::after{content:"";position:absolute;left:6%;right:6%;top:50%;height:2px;background:rgba(255,80,80,.8)}
+.cam.paused video{filter:brightness(.35)}
+.cam.paused .frame{display:none}
+.camMsg{position:absolute;left:0;right:0;bottom:8px;text-align:center;font-size:13px;color:#fff;text-shadow:0 1px 3px #000;padding:0 12px}
+.start{position:absolute;inset:0;margin:auto;width:200px;height:54px;border:0;border-radius:14px;background:var(--acc);color:var(--acc-ink);font-weight:700;font-size:17px;z-index:2}
+.pad{padding:10px 14px 0}
+.hint{background:#3a2a12;border:1px solid #6b4a1a;color:var(--warn);border-radius:12px;padding:10px 12px;font-size:14px;margin-bottom:10px}
+.hint.bad{background:#3a1512;border-color:#6b231d;color:var(--bad)}
+.hint b{display:block;margin-bottom:2px}
+.hint button{margin-top:8px;border:1px solid currentColor;background:transparent;border-radius:8px;padding:7px 12px;font-size:14px;font-weight:600;margin-right:6px}
+.step{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin-bottom:10px}
+.row{display:flex;align-items:baseline;gap:10px}
+.lab{font-size:12px;color:var(--sub);width:62px;flex:none}
+.val{font-size:22px;font-weight:700;font-variant-numeric:tabular-nums;letter-spacing:.03em;min-height:32px;word-break:break-all}
+.val.empty{color:var(--sub);font-weight:400;font-size:15px;letter-spacing:0}
+.val.cur::after{content:"";display:inline-block;width:2px;height:22px;background:var(--acc);margin-left:3px;vertical-align:-3px;animation:bl 1s steps(1) infinite}
+@keyframes bl{50%{opacity:0}}
+.sub{font-size:13px;color:var(--sub);margin:2px 0 0 72px;min-height:19px}
+.sub.ok{color:var(--acc)}.sub.warn{color:var(--warn)}.sub.bad{color:var(--bad)}
+.alt{display:flex;gap:8px;margin-top:10px}
+.alt button{flex:1;height:42px;border:1px solid var(--line);background:transparent;border-radius:10px;font-size:14px}
+.keys{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}
+.keys button{height:54px;border:0;border-radius:12px;background:var(--chip);font-size:23px;font-weight:600}
+.keys button:active{background:#33403f}
+.keys .fn{font-size:15px;color:var(--sub)}
+.save{width:100%;height:56px;margin-top:10px;border:0;border-radius:14px;background:var(--acc);color:var(--acc-ink);font-size:18px;font-weight:700}
+.save:disabled{opacity:.35}
+.toast{position:fixed;left:14px;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));background:#0b3d2e;border:1px solid var(--acc);border-radius:12px;padding:11px 14px;font-size:15px;display:flex;align-items:center;gap:10px;z-index:5}
+.toast button{margin-left:auto;border:1px solid var(--acc);background:transparent;border-radius:8px;padding:5px 12px;color:var(--acc);font-weight:600}
+h2{font-size:13px;font-weight:600;color:var(--sub);margin:0}
+.lhead{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.lhead button{margin-left:auto;border:1px solid var(--line);background:transparent;border-radius:8px;padding:5px 10px;font-size:13px;color:var(--sub)}
+.list{list-style:none;margin:0;padding:0}
+.list li{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line);padding:9px 0}
+.list li:first-child{border-top:0}
+.list .m{flex:1;min-width:0}
+.list .a{display:block;font-weight:600;font-variant-numeric:tabular-nums}
+.list .b{display:block;font-size:13px;color:var(--sub);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-variant-numeric:tabular-nums}
+.st{font-size:12px;border-radius:999px;padding:2px 8px;background:var(--chip);color:var(--sub);flex:none}
+.st.q{color:var(--warn)}.st.ok{color:var(--acc)}
+.list .del{border:0;background:transparent;color:var(--sub);font-size:13px;padding:6px 4px;flex:none}
+details{font-size:14px;color:var(--sub)}
+details p{margin:8px 0}
+.f{display:flex;gap:8px;margin-top:8px}
+.f input{flex:1;min-width:0;height:44px;border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0 12px;font-size:14px}
+.f button{height:44px;padding:0 14px;border:1px solid var(--line);border-radius:10px;background:transparent;font-weight:600}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<div class="top"><b>코스트코 스캔</b><span class="net" id="net"></span><a href="./">일반 모드</a></div>
+
+<div class="cam" id="cam">
+  <video id="v" playsinline muted autoplay></video>
+  <div class="frame" id="frame"></div>
+  <button class="start" id="start" type="button" hidden>카메라 켜기</button>
+  <div class="camMsg" id="camMsg">카메라를 준비하는 중…</div>
+</div>
+
+<div class="pad">
+<div class="hint" id="hint" hidden></div>
+
+<section class="step">
+  <div class="row"><span class="lab">바코드</span><span class="val empty" id="bcVal">상품 바코드를 비추세요</span></div>
+  <p class="sub" id="bcSub"></p>
+  <div class="row" style="margin-top:8px"><span class="lab">상품번호</span><span class="val empty" id="noVal">가격표 왼쪽 위 숫자</span></div>
+  <p class="sub" id="noSub"></p>
+
+  <div class="alt">
+    <button type="button" id="typeBc">바코드 숫자로 입력</button>
+    <button type="button" id="rescan">바코드 다시 스캔</button>
+  </div>
+  <div class="keys" id="keys">
+    <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button>
+    <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button>
+    <button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button>
+    <button type="button" class="fn" data-k="clr">전체 지움</button><button type="button" data-k="0">0</button><button type="button" class="fn" data-k="del">⌫ 지움</button>
+  </div>
+  <button class="save" id="save" type="button" disabled>저장</button>
+</section>
+
+<section class="step" id="listCard" hidden>
+  <div class="lhead"><h2 id="listTitle">기록</h2><button type="button" id="sendNow" hidden>지금 전송</button><button type="button" id="copyAll">전체 복사</button></div>
+  <ul class="list" id="list"></ul>
+</section>
+
+<details class="step">
+  <summary>설정: 시트 연결</summary>
+  <p>시트에 붙인 Apps Script 웹앱 주소와 비밀키를 넣으면 저장할 때마다 '스캔수신' 탭에 쌓입니다. 비워 두면 이 폰에만 저장됩니다.</p>
+  <div class="f"><input id="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" aria-label="웹앱 주소"></div>
+  <div class="f"><input id="key" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="비밀키" aria-label="비밀키"><button type="button" id="saveCfg">저장</button></div>
+  <p id="cfgMsg"></p>
+</details>
+</div>
+</main>
+<div class="toast" id="toast" hidden><span id="toastText"></span><button type="button" id="undo">되돌리기</button></div>
+
+<script src="zxing.min.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var video=$("v"),cam=$("cam"),camMsg=$("camMsg"),frame=$("frame"),hint=$("hint");
+function el(t,c,x){var e=document.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}
+function store(k,v){try{if(v===undefined)return localStorage.getItem(k);localStorage.setItem(k,v)}catch(e){return null}}
+function load(k,d){try{var v=JSON.parse(store(k)||"null");return v==null?d:v}catch(e){return d}}
+
+/* ---------- 바코드 판정 ---------- */
+function isGtinLen(s){return /^\d+$/.test(s)&&[8,12,13,14].indexOf(s.length)>=0}
+function checkOk(s){var sum=0,n=s.length;for(var i=0;i<n-1;i++)sum+=(+s[n-2-i])*(i%2===0?3:1);return (10-sum%10)%10===+s[n-1]}
+function isStoreCode(s){var t=s.length===12?"0"+s:s;return t.length===13&&(t[0]==="2"||t.slice(0,2)==="04")&&s.length!==8}
+// 가격표 바코드나 박스 물류 라벨처럼 '상품 바코드가 아닌 것'을 읽었을 때 알려 주기 위한 구분
+function classify(text){
+  if(!/^\d+$/.test(text))return "other";
+  if(!isGtinLen(text))return "other";
+  if(!checkOk(text))return "badsum";
+  if(isStoreCode(text))return "store";
+  return "gtin";
+}
+
+/* ---------- 상태 ---------- */
+var S={bc:"",bcHow:"",no:"",typing:"no",storeOk:false};   // typing: 'no' 상품번호 입력 중, 'bc' 바코드 숫자 입력 중
+var rows=load("costco-scan-rows-v1",[]);      // {id,at,bc,no,how,kind,sent,cancel}
+var index=load("costco-scan-index-v1",{byNo:{},byBc:{},at:0});
+function saveRows(){store("costco-scan-rows-v1",JSON.stringify(rows.slice(0,2000)))}
+function live(){return rows.filter(function(r){return !r.cancel})}
+
+function showHint(kind,title,body,buttons){
+  hint.hidden=false;hint.className="hint"+(kind==="bad"?" bad":"");hint.textContent="";
+  hint.appendChild(el("b",null,title));
+  if(body)hint.appendChild(el("span",null,body));
+  (buttons||[]).forEach(function(b){var x=el("button",null,b[0]);x.type="button";x.onclick=b[1];hint.appendChild(document.createElement("br"));hint.appendChild(x)});
+}
+function hideHint(){hint.hidden=true}
+
+function render(){
+  var bc=$("bcVal"),no=$("noVal"),bs=$("bcSub"),ns=$("noSub");
+  bc.textContent=S.bc||(S.typing==="bc"?"":"상품 바코드를 비추세요");
+  bc.className="val"+(S.bc?"":" empty")+(S.typing==="bc"?" cur":"");
+  no.textContent=S.no||(S.typing==="no"&&S.bc?"":"가격표 왼쪽 위 숫자");
+  no.className="val"+(S.no?"":" empty")+(S.typing==="no"&&bcReady()?" cur":"");
+  // 바코드 안내
+  bs.className="sub";bs.textContent="";
+  if(S.typing==="bc"){
+    if(!S.bc)bs.textContent="바코드 아래 숫자를 그대로 입력하세요 (보통 13자리)";
+    else if(!isGtinLen(S.bc))bs.textContent=S.bc.length+"자리 입력됨 · 8, 12, 13, 14자리 중 하나여야 합니다";
+    else if(!checkOk(S.bc)){bs.className="sub bad";bs.textContent="숫자가 맞지 않습니다. 한 자리씩 다시 확인해 주세요"}
+    else{bs.className="sub ok";bs.textContent="번호 확인됨 · 아래 '바코드 입력 완료'를 누르세요"}
+  }else if(S.bc){
+    var dupB=live().filter(function(r){return r.bc===S.bc})[0];
+    var known=index.byBc[S.bc];
+    if(dupB){bs.className="sub warn";bs.textContent="이미 기록한 바코드입니다 (상품번호 "+dupB.no+")"}
+    else if(known){bs.className="sub ok";bs.textContent="시트에 있음: "+known}
+    else{bs.className="sub ok";bs.textContent=(S.bcHow==="typed"?"직접 입력":"스캔")+" · 번호 확인됨"}
+  }
+  // 상품번호 안내
+  ns.className="sub";ns.textContent="";
+  if(S.no){
+    var nm=index.byNo[S.no];
+    var dupN=live().filter(function(r){return r.no===S.no&&r.bc!==S.bc})[0];
+    if(S.no.length<4)ns.textContent="상품번호는 보통 5~7자리입니다";
+    else if(dupN){ns.className="sub warn";ns.textContent="이 상품번호는 다른 바코드("+dupN.bc+")로 이미 기록했습니다. 맞으면 그대로 저장하세요"}
+    else if(nm){ns.className="sub ok";ns.textContent=nm}
+    else if(index.at)ns.textContent="시트에 없는 번호 (신규 후보로 저장)";
+  }
+  $("typeBc").textContent=S.typing==="bc"?"바코드 입력 완료":"바코드 숫자로 입력";
+  $("typeBc").disabled=S.typing==="bc"&&!(isGtinLen(S.bc)&&checkOk(S.bc));
+  $("rescan").hidden=!S.bc&&S.typing!=="bc";
+  $("save").disabled=!(bcReady()&&S.typing==="no"&&S.no.length>=4&&S.no.length<=8);
+  cam.classList.toggle("paused",bcReady()||S.typing==="bc");
+  camMsg.textContent=S.typing==="bc"?"숫자 입력 중":bcReady()?"상품번호를 입력하고 저장하세요":camReady?"상품 포장의 바코드를 틀 안에 비추세요":camMsg.textContent;
+}
+function bcReady(){return S.typing!=="bc"&&!!S.bc}
+function reset(){S.bc="";S.bcHow="";S.no="";S.typing="no";S.storeOk=false;hideHint();lastSeen=Date.now();badCount=0;otherCount=0;render()}
+
+/* ---------- 스캔 결과 처리 ---------- */
+var lastSeen=Date.now(),badCount=0,otherCount=0,cand="",candN=0;
+function onRead(text,format){
+  if(bcReady()||S.typing==="bc")return;
+  var kind=classify(text);
+  lastSeen=Date.now();
+  if(kind==="badsum"){
+    // 찌그러지거나 가려져 일부 막대가 잘못 읽힌 경우: 저장하지 않고 계속 읽는다
+    if(++badCount>=4)showHint("warn","바코드가 깨끗하게 읽히지 않습니다","구겨졌거나 비닐에 반사되고 있을 수 있어요. 펴서 다시 비추거나 숫자로 입력해 주세요.",[["바코드 숫자로 입력",startTyping]]);
+    return;
+  }
+  if(kind==="other"){
+    if(text===cand)candN++;else{cand=text;candN=1}
+    if(candN>=2&&++otherCount>=2)showHint("warn","상품 바코드가 아닙니다","가격표나 박스 물류 라벨의 바코드로 보입니다 ("+text.slice(0,20)+"). 상품 포장에 인쇄된 바코드를 비춰 주세요.");
+    return;
+  }
+  // 같은 값이 두 번 이어서 읽혀야 받아들인다 (한 번의 오독 방지)
+  if(text===cand)candN++;else{cand=text;candN=1}
+  if(candN<2)return;
+  if(kind==="store"&&!S.storeOk){
+    showHint("warn","매장 자체 코드입니다 ("+text+")","정육·베이커리처럼 매장에서 붙인 번호라 쿠팡에 쓰는 바코드(GTIN)가 아닙니다.",[["그래도 기록",function(){S.storeOk=true;accept(text,"scan")}],["다른 바코드 스캔",function(){hideHint();cand="";candN=0}]]);
+    return;
+  }
+  accept(text,"scan");
+}
+function accept(text,how){
+  S.bc=text;S.bcHow=how;S.typing="no";S.no="";hideHint();
+  frame.classList.add("hit");setTimeout(function(){frame.classList.remove("hit")},400);
+  if(navigator.vibrate)try{navigator.vibrate(50)}catch(e){}
+  if(text.length===14)showHint("warn","14자리 박스 바코드입니다","낱개가 아니라 박스 단위 번호일 수 있습니다. 낱개 포장에 다른 바코드가 있으면 그걸 찍어 주세요.",[["다시 스캔",reset]]);
+  render();
+}
+function startTyping(){S.typing="bc";S.bc="";S.bcHow="typed";S.no="";hideHint();render()}
+
+/* ---------- 키패드 ---------- */
+$("keys").addEventListener("click",function(e){
+  var k=e.target&&e.target.getAttribute("data-k");if(!k)return;
+  var f=S.typing==="bc"?"bc":"no";
+  if(f==="no"&&!S.bc){showHint("warn","바코드를 먼저 찍어 주세요","상품 포장의 바코드를 비추거나 '바코드 숫자로 입력'을 누르세요.");return}
+  var max=f==="bc"?14:8;
+  if(k==="del")S[f]=S[f].slice(0,-1);
+  else if(k==="clr")S[f]="";
+  else if(S[f].length<max)S[f]+=k;
+  render();
+});
+$("typeBc").onclick=function(){
+  if(S.typing!=="bc"){startTyping();return}
+  var t=S.bc;
+  if(!(isGtinLen(t)&&checkOk(t)))return;
+  S.typing="no";
+  if(isStoreCode(t))showHint("warn","매장 자체 코드입니다","쿠팡에 쓰는 바코드(GTIN)가 아닐 수 있습니다. 맞으면 그대로 저장하세요.");
+  render();
+};
+$("rescan").onclick=function(){reset();cand="";candN=0};
+
+/* ---------- 저장·전송 ---------- */
+var lastSaved=null,toastT=0;
+$("save").onclick=function(){
+  if($("save").disabled)return;
+  var r={id:Date.now().toString(36)+Math.random().toString(36).slice(2,7),at:new Date().toISOString(),bc:S.bc,no:S.no,how:S.bcHow,kind:isStoreCode(S.bc)?"매장코드":S.bc.length===14?"박스":"상품",sent:false,cancel:false};
+  rows.unshift(r);saveRows();lastSaved=r;
+  $("toastText").textContent="저장됨 · "+r.no+" ↔ "+r.bc;$("toast").hidden=false;
+  clearTimeout(toastT);toastT=setTimeout(function(){$("toast").hidden=true},6000);
+  reset();cand="";candN=0;drawList();flush();
+};
+$("undo").onclick=function(){if(lastSaved)cancelRow(lastSaved);$("toast").hidden=true};
+function cancelRow(r){
+  if(!r.sent){rows=rows.filter(function(x){return x!==r})}
+  else{r.cancel=true;r.cancelSent=false}
+  saveRows();drawList();flush();
+}
+var cfg={url:store("costco-scan-url")||"",key:store("costco-scan-key")||""};
+function pending(){return rows.filter(function(r){return (!r.sent&&!r.cancel)||(r.cancel&&!r.cancelSent)})}
+var flushing=false;
+async function post(body){
+  var res=await fetch(cfg.url,{method:"POST",body:JSON.stringify(body),redirect:"follow"});
+  var j=await res.json();
+  if(!j||!j.ok)throw new Error(j&&j.error||"refused");
+  return j;
+}
+async function flush(){
+  drawNet();
+  if(!cfg.url||flushing||!navigator.onLine)return;
+  var p=pending();if(!p.length)return;
+  flushing=true;
+  try{
+    var j=await post({key:cfg.key,action:"save",rows:p.map(function(r){return {id:r.id,at:r.at,bc:r.bc,no:r.no,how:r.how==="typed"?"직접입력":"스캔",kind:r.kind,cancel:!!r.cancel}})});
+    var done={};(j.saved||[]).forEach(function(id){done[id]=1});
+    p.forEach(function(r){if(done[r.id]){if(r.cancel)r.cancelSent=true;r.sent=true}});
+    saveRows();netErr="";
+  }catch(e){netErr=String(e&&e.message||e).indexOf("key")>=0?"비밀키가 맞지 않습니다":"전송 실패 · 폰에 보관 중"}
+  flushing=false;drawList();drawNet();
+}
+var netErr="";
+function drawNet(){
+  var n=$("net"),p=pending().length;
+  n.className="net"+(p?" wait":"");
+  n.textContent=!cfg.url?(live().length?"폰에만 저장":""):netErr&&p?netErr:p?("전송 대기 "+p):"시트 연결됨";
+  $("sendNow").hidden=!(cfg.url&&p);
+}
+async function pullIndex(){
+  if(!cfg.url||!navigator.onLine)return;
+  try{
+    var j=await post({key:cfg.key,action:"index"});
+    var ix={byNo:{},byBc:{},at:Date.now()};
+    (j.items||[]).forEach(function(it){if(it.no)ix.byNo[String(it.no)]=it.name||"";if(it.bc)ix.byBc[String(it.bc)]=it.name||""});
+    index=ix;store("costco-scan-index-v1",JSON.stringify(ix));render();
+  }catch(e){}
+}
+function drawList(){
+  var L=live();$("listCard").hidden=!L.length;
+  $("listTitle").textContent="기록 "+L.length+"건";
+  var ul=$("list");ul.textContent="";
+  L.slice(0,60).forEach(function(r){
+    var li=el("li"),m=el("div","m");
+    m.appendChild(el("span","a",r.no+(index.byNo[r.no]?"  "+index.byNo[r.no]:"")));
+    m.appendChild(el("span","b",r.bc+(r.how==="typed"?" · 직접입력":"")+(r.kind!=="상품"?" · "+r.kind:"")));
+    li.appendChild(m);
+    li.appendChild(el("span","st "+(r.sent?"ok":"q"),r.sent?"전송됨":cfg.url?"대기":"폰"));
+    var d=el("button","del","삭제");d.type="button";
+    d.onclick=function(){if(d.textContent==="삭제"){d.textContent="정말?";setTimeout(function(){d.textContent="삭제"},2500)}else cancelRow(r)};
+    li.appendChild(d);ul.appendChild(li);
+  });
+}
+$("sendNow").onclick=flush;
+$("copyAll").onclick=function(){
+  var b=this,t="시각\t상품번호\t바코드\t입력\t구분\n"+live().map(function(r){return [r.at,r.no,r.bc,r.how==="typed"?"직접입력":"스캔",r.kind].join("\t")}).join("\n");
+  try{navigator.clipboard.writeText(t).then(function(){b.textContent="복사됨";setTimeout(function(){b.textContent="전체 복사"},1200)},function(){})}catch(e){}
+};
+$("url").value=cfg.url;$("key").value=cfg.key;
+$("saveCfg").onclick=async function(){
+  cfg.url=$("url").value.trim();cfg.key=$("key").value.trim();
+  store("costco-scan-url",cfg.url);store("costco-scan-key",cfg.key);
+  var m=$("cfgMsg");
+  if(!cfg.url){m.textContent="연결을 해제했습니다. 기록은 이 폰에만 저장됩니다.";drawNet();return}
+  if(!/^https:\/\/script\.google\.com\//.test(cfg.url)){m.textContent="Apps Script 웹앱 주소(https://script.google.com/…/exec)를 넣어 주세요.";return}
+  m.textContent="연결 확인 중…";
+  try{var j=await post({key:cfg.key,action:"ping"});m.textContent="연결됐습니다"+(j.sheet?" · "+j.sheet:"")+".";pullIndex();flush()}
+  catch(e){m.textContent=String(e&&e.message||e).indexOf("key")>=0?"비밀키가 맞지 않습니다.":"연결하지 못했습니다. 주소와 배포 설정(액세스: 모든 사용자)을 확인해 주세요."}
+  drawNet();
+};
+window.addEventListener("online",flush);
+
+/* ---------- 카메라 ---------- */
+var reader=null,detector=null,camReady=false,canvas=document.createElement("canvas"),ctx=canvas.getContext("2d",{willReadFrequently:true});
+function setup(){
+  var Z=window.ZXing;
+  if(Z){var h=new Map();h.set(Z.DecodeHintType.POSSIBLE_FORMATS,[Z.BarcodeFormat.EAN_13,Z.BarcodeFormat.EAN_8,Z.BarcodeFormat.UPC_A,Z.BarcodeFormat.UPC_E,Z.BarcodeFormat.ITF,Z.BarcodeFormat.CODE_128]);reader=new Z.MultiFormatReader();reader.setHints(h)}
+  if("BarcodeDetector" in window){try{detector=new BarcodeDetector({formats:["ean_13","ean_8","upc_a","upc_e","itf","code_128"]})}catch(e){detector=null}}
+}
+function grab(maxW){
+  var vw=video.videoWidth,vh=video.videoHeight;if(!vw||!vh)return false;
+  var sw=vw*0.9,sh=vh*0.6,sx=(vw-sw)/2,sy=(vh-sh)/2,k=Math.min(1,maxW/sw);
+  canvas.width=Math.round(sw*k);canvas.height=Math.round(sh*k);
+  ctx.drawImage(video,sx,sy,sw,sh,0,0,canvas.width,canvas.height);return true;
+}
+function zxDecode(){
+  var Z=window.ZXing,w=canvas.width,h=canvas.height,d=ctx.getImageData(0,0,w,h).data,lum=new Uint8ClampedArray(w*h);
+  for(var i=0,j=0;i<lum.length;i++,j+=4)lum[i]=(d[j]*77+d[j+1]*150+d[j+2]*29)>>8;
+  try{var r=reader.decodeWithState(new Z.BinaryBitmap(new Z.HybridBinarizer(new Z.RGBLuminanceSource(lum,w,h))));if(r&&r.getText())return {text:r.getText(),format:Z.BarcodeFormat[r.getBarcodeFormat()]}}catch(e){}
+  return null;
+}
+async function scanOnce(tick){
+  if(detector){try{var g=await detector.detect(video);if(g&&g.length)return {text:g[0].rawValue,format:String(g[0].format||"")}}catch(e){}}
+  if(reader&&grab(tick%2?1280:800))return zxDecode();
+  return null;
+}
+var running=false,tick=0;
+async function loop(){
+  if(!running)return;
+  if(document.hidden||video.readyState<2||bcReady()||S.typing==="bc"){lastSeen=Date.now();setTimeout(loop,300);return}
+  var r=await scanOnce(tick++);
+  if(r)onRead(r.text.trim(),r.format);
+  else if(hint.hidden&&Date.now()-lastSeen>8000){
+    showHint("warn","바코드가 안 읽히나요?","① 10~20cm 거리에서 바코드가 틀을 가로로 채우게 ② 비닐 반사를 피해 살짝 기울여서 ③ 구겨진 곳은 펴서 비춰 보세요. 그래도 안 되면 숫자로 입력하면 됩니다.",[["바코드 숫자로 입력",startTyping]]);
+  }
+  setTimeout(loop,r?200:90);
+}
+async function startCam(){
+  $("start").hidden=true;
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){camMsg.textContent="이 브라우저는 카메라를 지원하지 않습니다. 숫자로 입력해 주세요.";return}
+  try{
+    var s=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1080}}});
+    video.srcObject=s;await video.play().catch(function(){});
+    camReady=true;lastSeen=Date.now();render();
+    if(!running){running=true;loop()}
+  }catch(e){
+    camMsg.textContent=e&&e.name==="NotAllowedError"?"카메라 권한이 꺼져 있습니다. 허용한 뒤 다시 눌러 주세요.":"카메라를 켜지 못했습니다. 다시 눌러 주세요.";
+    $("start").hidden=false;
+  }
+}
+document.addEventListener("visibilitychange",function(){
+  if(document.hidden)return;
+  var s=video.srcObject,ok=s&&s.getVideoTracks().some(function(t){return t.readyState==="live"});
+  if(!ok)startCam();else video.play().catch(function(){});
+  flush();
+});
+$("start").onclick=startCam;
+setup();render();drawList();drawNet();startCam();pullIndex();flush();
+})();
+</script>
+</body>
+</html>
