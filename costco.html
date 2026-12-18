@@ -152,6 +152,11 @@ details p{margin:8px 0}
 .ck li{padding:3px 0;display:flex;gap:8px}
 .ck .y{color:var(--acc)}.ck .n{color:var(--warn)}
 .pc+.save{margin-top:10px}
+.chipsel{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}
+.chipsel button{height:32px;border:1px solid var(--line);border-radius:999px;background:transparent;padding:0 11px;font-size:13px;color:var(--sub)}
+.chipsel button.on{background:var(--chip);color:var(--ink);border-color:#4a5659;font-weight:700}
+.chipsel b{font-weight:600;margin-left:4px;color:var(--warn)}
+.more{width:100%;height:40px;margin-top:6px;border:1px solid var(--line);border-radius:10px;background:transparent;font-size:14px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -189,6 +194,12 @@ details p{margin:8px 0}
     <button type="button" id="lookScan">바코드 스캔</button>
   </div>
   <div id="lookOut"></div>
+</section>
+<section class="step">
+  <div class="lhead"><h2 id="missTitle">빠진 것별 목록</h2></div>
+  <div class="chipsel" id="missChips"></div>
+  <ul class="items" id="missList"></ul>
+  <button type="button" class="more" id="missMore" hidden>더 보기</button>
 </section>
 <section class="step" id="regListCard" hidden>
   <div class="lhead"><h2 id="regListTitle">오늘 등록</h2></div>
@@ -867,7 +878,7 @@ async function pullCatalog(){
   pullCatalog.busy=true;$("catMsg").textContent="받는 중…";
   try{
     var j=await post({key:cfg.key,action:"catalog"});
-    catalog={at:Date.now(),items:j.items||[]};indexCatalog();kvPut("catalog",catalog);
+    catalog={at:Date.now(),items:j.items||[]};indexCatalog();kvPut("catalog",catalog);drawMiss();
     pullCatalog.busy=false;drawCat();
   }catch(e){pullCatalog.busy=false;$("catMsg").textContent=String(e&&e.message||e).indexOf("unknown action")>=0?"Apps Script 를 새 버전으로 다시 배포해 주세요 (상품 등록 기능).":"받지 못했습니다 · 마지막으로 받은 정보를 씁니다."}
 }
@@ -892,11 +903,12 @@ function checks(f){
   var out=[];
   out.push(f.sku?[1,"판매 등록됨 · "+f.sku+(f.mstatus?" ("+f.mstatus+")":"")]:[0,"판매 등록 안 됨 (상품마스터에 없음)"]);
   out.push(f.bc.length?[1,"바코드 "+f.bc.join(", ")]:[0,"바코드 없음 → 바코드면을 찍으세요"]);
-  out.push(f.have?[1,"가공 사진 · "+f.have]:[0,"가공 사진 없음"]);
+  var made=/스튜디오컷/.test(f.have);
+  out.push(made?[1,"가공 사진 · "+f.have]:[0,"가공 사진 없음"+(f.have?" ("+f.have+"만 있음)":"")]);
   if(f.review==="통과")out.push([1,"검수 통과"]);
   else if(f.review==="재촬영")out.push([0,"재촬영 필요"+(f.memo?" · "+f.memo:"")]);
   else if(f.review==="정보확인")out.push([0,"정보 확인 필요"+(f.memo?" · "+f.memo:"")]);
-  else if(f.have)out.push([0,"검수 전 (PC 검수 화면에서 아직 안 고름)"]);
+  else if(made)out.push([0,"검수 전 (PC 검수 화면에서 아직 안 고름)"]);
   var n=f.shots+f.local;
   out.push(n?[1,"매장 사진 "+n+"장"+(f.local?" (폰에 "+f.local+"장 대기)":"")]:[f.review==="재촬영"?0:2,"매장 사진 없음"]);
   if(f.note)out.push([1,"현장 메모 · "+f.note.replace(/\n/g," / ")]);
@@ -1075,7 +1087,7 @@ async function finishReg(){
   flushRegs();
   await reloadPhotos();
   closeReg();
-  $("lookQ").value=no;lookup(no);
+  $("lookQ").value=no;lookup(no);drawMiss();
 }
 async function flushRegs(){
   if(!cfg.url||!navigator.onLine||flushRegs.busy)return;
@@ -1101,6 +1113,41 @@ function drawRegList(){
     li.appendChild(m);li.appendChild(el("span","cnt","사진 "+r.photos+(r.sent?"":" · 대기")));
     li.onclick=function(){$("lookQ").value=r.no;lookup(r.no);window.scrollTo(0,0)};ul.appendChild(li);
   });
+}
+
+/* 빠진 것별 목록: 받아 둔 상품 정보로 오프라인에서 거른다 */
+var MISS=[["bc","바코드 없음",function(f){return !f.bc.length}],
+  ["thumb","가공 사진 없음",function(f){return !/스튜디오컷/.test(f.have)}],
+  ["review","재촬영·정보 확인",function(f){return f.review==="재촬영"||f.review==="정보확인"}],
+  ["todo","검수 전",function(f){return /스튜디오컷/.test(f.have)&&!f.review}],
+  ["sku","판매 미등록",function(f){return !f.sku}],
+  ["shot","매장 사진 없음",function(f){return !(f.shots+f.localAll)}],
+  ["all","전체",function(){return true}]];
+var missKey=store("costco-miss-key")||"bc",missN=60;
+function drawMiss(){
+  var infos=catalog.items.map(function(it){return infoFor(it.no)});
+  var box=$("missChips");box.textContent="";
+  MISS.forEach(function(m){
+    var n=infos.filter(m[2]).length,b=el("button",m[0]===missKey?"on":"",m[1]);b.type="button";
+    if(m[0]!=="all")b.appendChild(el("b",null,String(n)));else b.appendChild(el("b",null,String(infos.length)));
+    b.onclick=function(){missKey=m[0];missN=60;store("costco-miss-key",missKey);drawMiss()};box.appendChild(b);
+  });
+  var f=(MISS.filter(function(m){return m[0]===missKey})[0]||MISS[0])[2];
+  var L=infos.filter(f).sort(function(a,b){return a.no<b.no?-1:1});
+  var ul=$("missList");ul.textContent="";
+  if(!catalog.items.length){ul.appendChild(el("li",null,"위에서 '상품 정보 받기'를 먼저 눌러 주세요."));$("missMore").hidden=true;return}
+  if(!L.length)ul.appendChild(el("li",null,"해당하는 상품이 없습니다."));
+  L.slice(0,missN).forEach(function(it){
+    var li=el("li");
+    if(it.thumb){var im=el("img");im.src=it.thumb;im.alt="";im.loading="lazy";li.appendChild(im)}else li.appendChild(el("div","noimg"));
+    var m=el("div","m");m.appendChild(el("span","a",it.no));m.appendChild(el("span","b",it.name||""));
+    var bad=checks(it).filter(function(c){return c[0]===0}).map(function(c){return c[1].split(" → ")[0].split(" (")[0]});
+    if(bad.length)m.appendChild(el("span","c",bad.join(" · ")));
+    li.appendChild(m);
+    li.onclick=function(){$("lookQ").value=it.no;lookup(it.no);$("lookQ").scrollIntoView({block:"center"})};
+    ul.appendChild(li);
+  });
+  $("missMore").hidden=L.length<=missN;
 }
 function regInit(){
   $("tabReg").onclick=function(){setView("reg")};
@@ -1131,8 +1178,9 @@ function regInit(){
     if(step!=="photo"){try{analyze(await blobCanvas(files[0]),step)}catch(e){}}
   };
   window.addEventListener("online",flushRegs);
-  kvGet("catalog").then(function(v){if(v&&v.items){catalog=v;indexCatalog();drawCat()}}).catch(function(){}).then(function(){if(!catalog.at||Date.now()-catalog.at>6*3600e3){if(wifiState()!==false)pullCatalog()}});
-  drawCat();drawRegList();flushRegs();
+  kvGet("catalog").then(function(v){if(v&&v.items){catalog=v;indexCatalog();drawCat();drawMiss()}}).catch(function(){}).then(function(){if(!catalog.at||Date.now()-catalog.at>6*3600e3){if(wifiState()!==false)pullCatalog()}});
+  $("missMore").onclick=function(){missN+=60;drawMiss()};
+  drawCat();drawRegList();drawMiss();flushRegs();
 }
 
 function shotInit(){
