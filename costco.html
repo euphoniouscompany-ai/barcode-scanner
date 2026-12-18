@@ -188,7 +188,8 @@ details p{margin:8px 0}
 </section>
 <button type="button" class="save" id="regNew" style="margin:0 0 10px">＋ 상품 등록</button>
 <section class="step">
-  <h2 style="margin-bottom:8px">상품번호로 확인</h2>
+  <h2 style="margin-bottom:4px">상품번호로 확인</h2>
+  <div class="chipsel" id="srcChips"></div>
   <div class="find">
     <input id="lookQ" inputmode="numeric" autocomplete="off" placeholder="상품번호 또는 바코드 숫자" aria-label="상품번호 또는 바코드">
     <button type="button" id="lookScan">바코드 스캔</button>
@@ -866,7 +867,17 @@ var regOpen=false,R=null,regs=load("costco-regs-v1",[]);
 function camOpen(){return !!shootNo||regOpen}
 function camRes(){return regOpen?$("rRes"):$("sRes")}
 function saveRegs(){store("costco-regs-v1",JSON.stringify(regs.slice(0,500)))}
-function indexCatalog(){catBy={};catBc={};catalog.items.forEach(function(it){catBy[it.no]=it;(it.bc||[]).forEach(function(b){catBc[b]=it.no})})}
+var SRC=[["costco","코스트코"],["star","스타배송"],["all","전체"]],srcSel=store("costco-src")||"costco";
+function srcOf(it){return it.src||"costco"}
+function srcName(s){return s==="costco"?"코스트코":s==="star"?"스타배송":s}
+function srcOk(s){return srcSel==="all"||s===srcSel}
+// 소싱처별로 따로 둔다: catBy["costco:123456"], catBc[바코드] = [키…]
+function indexCatalog(){catBy={};catBc={};catalog.items.forEach(function(it){var k=srcOf(it)+":"+it.no;catBy[k]=it;(it.bc||[]).forEach(function(b){(catBc[b]=catBc[b]||[]).push(k)})})}
+function keysForNo(no){return ["costco","star"].concat(catalog.items.map(srcOf)).filter(function(v,i,a){return a.indexOf(v)===i}).map(function(s){return s+":"+no}).filter(function(k){return catBy[k]})}
+function drawSrc(){
+  var box=$("srcChips");box.textContent="";
+  SRC.forEach(function(x){var b=el("button",x[0]===srcSel?"on":"",x[1]);b.type="button";b.onclick=function(){srcSel=x[0];store("costco-src",srcSel);drawSrc();drawMiss();lookup($("lookQ").value)};box.appendChild(b)});
+}
 function ago(t){if(!t)return "";var d=new Date(t);return (d.getMonth()+1)+"/"+d.getDate()+" "+d.toLocaleTimeString("ko-KR",{hour:"2-digit",minute:"2-digit"})}
 function drawCat(){
   $("catCount").textContent=catalog.items.length?("상품 정보 "+catalog.items.length+"개"):"상품 정보 없음";
@@ -883,17 +894,19 @@ async function pullCatalog(){
   }catch(e){pullCatalog.busy=false;$("catMsg").textContent=String(e&&e.message||e).indexOf("unknown action")>=0?"Apps Script 를 새 버전으로 다시 배포해 주세요 (상품 등록 기능).":"받지 못했습니다 · 마지막으로 받은 정보를 씁니다."}
 }
 function noForBc(bc){
-  if(catBc[bc])return catBc[bc];
+  var ck=(catBc[bc]||[]).filter(function(k){return k.indexOf("costco:")===0})[0];if(ck)return ck.slice(7);
   if(index.bcNo&&index.bcNo[bc])return index.bcNo[bc];
   var r=live().filter(function(x){return x.bc===bc})[0];if(r)return r.no;
   var g=regs.filter(function(x){return x.bc===bc&&x.no})[0];return g?g.no:"";
 }
-function infoFor(no){
-  var c=catBy[no]||{},bcs=(c.bc||[]).slice();
+function infoFor(no,src){
+  src=src||"costco";
+  var c=catBy[src+":"+no]||{},bcs=(c.bc||[]).slice();
+  if(src!=="costco")return {no:no,src:src,known:!!c.no,name:c.name||"",sku:c.sku||"",mstatus:c.mstatus||"",bc:bcs,have:"",review:"",memo:"",thumb:"",shots:0,local:0,localAll:0,note:"",regs:0};
   live().forEach(function(r){if(r.no===no&&bcs.indexOf(r.bc)<0)bcs.push(r.bc)});
   regs.forEach(function(r){if(r.no===no&&r.bc&&bcs.indexOf(r.bc)<0)bcs.push(r.bc)});
   var mine=photos.filter(function(p){return p.no===no});
-  return {no:no,known:!!catBy[no]||!!index.byNo[no],name:c.name||index.byNo[no]||(regs.filter(function(r){return r.no===no&&r.name})[0]||{}).name||"",
+  return {no:no,src:"costco",known:!!c.no||!!index.byNo[no],name:c.name||index.byNo[no]||(regs.filter(function(r){return r.no===no&&r.name})[0]||{}).name||"",
     sku:c.sku||"",mstatus:c.mstatus||"",bc:bcs,have:c.have||"",review:c.review||"",memo:c.memo||"",thumb:c.thumb||"",
     shots:(c.shots||0),local:mine.filter(function(p){return !p.sent}).length,localAll:mine.length,note:c.note||"",
     regs:regs.filter(function(r){return r.no===no}).length+(c.reg||0)};
@@ -903,6 +916,7 @@ function checks(f){
   var out=[];
   out.push(f.sku?[1,"판매 등록됨 · "+f.sku+(f.mstatus?" ("+f.mstatus+")":"")]:[0,"판매 등록 안 됨 (상품마스터에 없음)"]);
   out.push(f.bc.length?[1,"바코드 "+f.bc.join(", ")]:[0,"바코드 없음 → 바코드면을 찍으세요"]);
+  if(f.src&&f.src!=="costco")return out;   // 가공·검수·매장 사진은 코스트코만 모은다
   var made=/스튜디오컷/.test(f.have);
   out.push(made?[1,"가공 사진 · "+f.have]:[0,"가공 사진 없음"+(f.have?" ("+f.have+"만 있음)":"")]);
   if(f.review==="통과")out.push([1,"검수 통과"]);
@@ -914,28 +928,33 @@ function checks(f){
   if(f.note)out.push([1,"현장 메모 · "+f.note.replace(/\n/g," / ")]);
   return out;
 }
-function renderCard(box,no,emptyBc){
+function renderCard(box,no,emptyBc,src){
   box.textContent="";
   if(!no){
     var w=el("p","sub warn",emptyBc?"바코드 "+emptyBc+" 는 모은 정보에 없습니다. 새 상품으로 등록하세요.":"");w.style.margin="10px 0 0";box.appendChild(w);
     var b0=el("button","save","이 상품 등록");b0.type="button";b0.onclick=function(){openReg({bc:emptyBc||""})};box.appendChild(b0);return;
   }
-  var f=infoFor(no),pc=el("div","pc");
+  src=src||"costco";var f=infoFor(no,src),pc=el("div","pc");
   if(f.thumb){var im=el("img");im.src=f.thumb;im.alt="";pc.appendChild(im)}else pc.appendChild(el("div","noimg"));
-  var m=el("div","m");m.appendChild(el("div","a",no));m.appendChild(el("div","b",f.name||(f.known?"":"모은 정보에 없는 번호 (새 상품)")));pc.appendChild(m);
+  var m=el("div","m");m.appendChild(el("div","a",no+(src!=="costco"?" · "+srcName(src):"")));m.appendChild(el("div","b",f.name||(f.known?"":"모은 정보에 없는 번호 (새 상품)")));pc.appendChild(m);
   box.appendChild(pc);
   var ul=el("ul","ck");
   checks(f).forEach(function(c){var li=el("li");li.appendChild(el("span",c[0]===1?"y":c[0]===0?"n":"",c[0]===1?"✓":c[0]===0?"✗":"·"));li.appendChild(el("span",null,c[1]));ul.appendChild(li)});
   box.appendChild(ul);
+  if(src!=="costco")return;
   var b=el("button","save",f.bc.length?"이 상품 사진 찍기":"이 상품 등록 (바코드면부터)");b.type="button";
   b.onclick=function(){openReg({no:no,name:f.name,bc:f.bc[0]||""})};box.appendChild(b);
 }
 function lookup(q){
   q=String(q||"").replace(/\D/g,"");var box=$("lookOut");
   if(!q){box.textContent="";return}
-  if(q.length>=8&&isGtinLen(q)&&checkOk(q)){var no=noForBc(q);renderCard(box,no,no?"":q);return}
+  if(q.length>=8&&isGtinLen(q)&&checkOk(q)){
+    var k=(catBc[q]||[]).filter(function(x){return srcOk(x.split(":")[0])})[0];
+    if(k){renderCard(box,k.split(":")[1],"",k.split(":")[0]);return}
+    var no=srcOk("costco")?noForBc(q):"";renderCard(box,no,no?"":q);return}
   if(q.length<4){box.textContent="";return}
-  renderCard(box,q);
+  var k2=keysForNo(q).filter(function(x){return srcOk(x.split(":")[0])})[0];
+  renderCard(box,q,"",k2?k2.split(":")[0]:(srcSel==="all"?"costco":srcSel));
 }
 function lookBarcode(bc){setView("reg");$("lookQ").value=bc;lookup(bc)}
 
@@ -1033,7 +1052,7 @@ async function analyze(c,step){
     var bc=await decodeCanvas(c);if(my!==R)return;
     if(bc){setField("Bc",bc,"바코드");my.how.push("바코드");var no=noForBc(bc);if(no){setField("No",no,"목록")}}
   }
-  var nm=regNo()&&infoFor(regNo()).name;if(nm)setField("Name",nm,"목록");
+  var nm=regNo()&&infoFor(regNo(),"costco").name;if(nm)setField("Name",nm,"목록");
   if(!regNo()||!$("rName").value.trim()||(step==="label"&&!$("rBc").value.trim())){
     if(cfg.url&&navigator.onLine){
       busy("글자 읽는 중…");
@@ -1117,15 +1136,16 @@ function drawRegList(){
 
 /* 빠진 것별 목록: 받아 둔 상품 정보로 오프라인에서 거른다 */
 var MISS=[["bc","바코드 없음",function(f){return !f.bc.length}],
-  ["thumb","가공 사진 없음",function(f){return !/스튜디오컷/.test(f.have)}],
+  ["thumb","가공 사진 없음",function(f){return f.src==="costco"&&!/스튜디오컷/.test(f.have)}],
   ["review","재촬영·정보 확인",function(f){return f.review==="재촬영"||f.review==="정보확인"}],
   ["todo","검수 전",function(f){return /스튜디오컷/.test(f.have)&&!f.review}],
   ["sku","판매 미등록",function(f){return !f.sku}],
-  ["shot","매장 사진 없음",function(f){return !(f.shots+f.localAll)}],
+  ["shot","매장 사진 없음",function(f){return f.src==="costco"&&!(f.shots+f.localAll)}],
   ["all","전체",function(){return true}]];
 var missKey=store("costco-miss-key")||"bc",missN=60;
 function drawMiss(){
-  var infos=catalog.items.map(function(it){return infoFor(it.no)});
+  var infos=catalog.items.filter(function(it){return srcOk(srcOf(it))}).map(function(it){return infoFor(it.no,srcOf(it))});
+  $("missTitle").textContent="빠진 것별 목록 · "+srcName(srcSel==="all"?"전체":srcSel);
   var box=$("missChips");box.textContent="";
   MISS.forEach(function(m){
     var n=infos.filter(m[2]).length,b=el("button",m[0]===missKey?"on":"",m[1]);b.type="button";
@@ -1140,11 +1160,11 @@ function drawMiss(){
   L.slice(0,missN).forEach(function(it){
     var li=el("li");
     if(it.thumb){var im=el("img");im.src=it.thumb;im.alt="";im.loading="lazy";li.appendChild(im)}else li.appendChild(el("div","noimg"));
-    var m=el("div","m");m.appendChild(el("span","a",it.no));m.appendChild(el("span","b",it.name||""));
+    var m=el("div","m");m.appendChild(el("span","a",it.no+(srcSel==="all"?" · "+srcName(it.src):"")));m.appendChild(el("span","b",it.name||""));
     var bad=checks(it).filter(function(c){return c[0]===0}).map(function(c){return c[1].split(" → ")[0].split(" (")[0]});
     if(bad.length)m.appendChild(el("span","c",bad.join(" · ")));
     li.appendChild(m);
-    li.onclick=function(){$("lookQ").value=it.no;lookup(it.no);$("lookQ").scrollIntoView({block:"center"})};
+    li.onclick=function(){$("lookQ").value=it.no;renderCard($("lookOut"),it.no,"",it.src);$("lookQ").scrollIntoView({block:"center"})};
     ul.appendChild(li);
   });
   $("missMore").hidden=L.length<=missN;
@@ -1180,6 +1200,7 @@ function regInit(){
   window.addEventListener("online",flushRegs);
   kvGet("catalog").then(function(v){if(v&&v.items){catalog=v;indexCatalog();drawCat();drawMiss()}}).catch(function(){}).then(function(){if(!catalog.at||Date.now()-catalog.at>6*3600e3){if(wifiState()!==false)pullCatalog()}});
   $("missMore").onclick=function(){missN+=60;drawMiss()};
+  drawSrc();
   drawCat();drawRegList();drawMiss();flushRegs();
 }
 

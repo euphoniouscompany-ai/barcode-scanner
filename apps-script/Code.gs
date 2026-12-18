@@ -12,7 +12,7 @@
  *   - photo_put: 폰에서 찍은 사진 한 장을 구글 드라이브 '<루트>/<상품번호>/' 폴더에 올리고 촬영장수를 센다. 같은 id 는 한 번만 올린다.
  *   - shot_note: 매장에서 적은 메모를 '현장메모' 칸에 덧붙인다.
  *   매장 상품 등록·조회
- *   - catalog : 상품번호별로 지금까지 모은 것(상품마스터 등록·바코드·가공 사진·검수·매장 사진)을 한 번에 돌려준다. 폰이 와이파이에서 받아 두고 매장에서 오프라인으로 찾는다.
+ *   - catalog : 소싱처(costco·star…)와 상품번호별로 지금까지 모은 것(상품마스터 등록·바코드·가공 사진·검수·매장 사진)을 한 번에 돌려준다. 폰이 와이파이에서 받아 두고 매장에서 오프라인으로 찾는다.
  *   - ocr     : 바코드면·가격표 사진(작게 줄인 것)에서 상품번호·상품명·바코드 숫자를 Gemini 로 읽는다. 스크립트 속성 GEMINI_API_KEY 필요.
  *   - reg_put : 폰 '상품 등록'으로 묶은 (상품번호, 바코드, 상품명, 사진 장수)를 '매장등록' 탭에 쌓는다. 같은 id 는 한 번만.
  * '상품마스터' 탭은 읽기만 하고 고치지 않는다.
@@ -316,15 +316,16 @@ function shotNote_(b) {
 
 function catalog_() {
   var book = SpreadsheetApp.getActive(), by = {};
-  var get = function (no) { no = cleanNo_(no); if (!no) return null; return by[no] = by[no] || { no: no, bc: [] }; };
+  // 소싱처별로 따로 센다 (코스트코 상품번호와 스타배송 상품코드가 겹칠 수 있어서). 상품마스터 밖의 탭은 모두 코스트코.
+  var get = function (no, src) { no = cleanNo_(no); if (!no) return null; src = src || 'costco'; var k = src + ':' + no; return by[k] = by[k] || { no: no, src: src, bc: [] }; };
   var addBc = function (it, bc) { bc = String(bc || '').replace(/\D/g, ''); if (it && bc && it.bc.indexOf(bc) < 0) it.bc.push(bc); };
   var m = book.getSheetByName(MASTER_TAB);
   if (m && m.getLastRow() > 1) {
     var v = m.getDataRange().getDisplayValues(), h = v[0], col = function (n) { return h.indexOf(n); };
     var cNo = col('소싱처상품번호'), cSrc = col('소싱처');
     if (cNo >= 0) for (var i = 1; i < v.length; i++) {
-      if (cSrc >= 0 && String(v[i][cSrc]).toLowerCase() !== 'costco') continue;
-      var it = get(v[i][cNo]); if (!it) continue;
+      var src = cSrc >= 0 ? String(v[i][cSrc]).trim().toLowerCase() : 'costco';
+      var it = get(v[i][cNo], src || 'etc'); if (!it) continue;
       var g = function (n) { var k = col(n); return k < 0 ? '' : String(v[i][k]).trim(); };
       it.sku = g('SKU'); it.mstatus = g('상태'); it.name = g('등록상품명') || g('원본상품명') || it.name || '';
       it.mainImg = !!g('대표이미지URL');
