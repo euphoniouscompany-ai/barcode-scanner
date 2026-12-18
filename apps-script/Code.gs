@@ -11,12 +11,17 @@
  *   - shot_list: '촬영목록'을 돌려준다. 기본은 재촬영·정보확인만, all 이면 전부(PC 가 촬영 결과를 다시 읽을 때).
  *   - photo_put: 폰에서 찍은 사진 한 장을 구글 드라이브 '<루트>/<상품번호>/' 폴더에 올리고 촬영장수를 센다. 같은 id 는 한 번만 올린다.
  *   - shot_note: 매장에서 적은 메모를 '현장메모' 칸에 덧붙인다.
+ *   매장 상품 등록·조회
+ *   - catalog : 상품번호별로 지금까지 모은 것(상품마스터 등록·바코드·가공 사진·검수·매장 사진)을 한 번에 돌려준다. 폰이 와이파이에서 받아 두고 매장에서 오프라인으로 찾는다.
+ *   - ocr     : 바코드면·가격표 사진(작게 줄인 것)에서 상품번호·상품명·바코드 숫자를 Gemini 로 읽는다. 스크립트 속성 GEMINI_API_KEY 필요.
+ *   - reg_put : 폰 '상품 등록'으로 묶은 (상품번호, 바코드, 상품명, 사진 장수)를 '매장등록' 탭에 쌓는다. 같은 id 는 한 번만.
  * '상품마스터' 탭은 읽기만 하고 고치지 않는다.
  *
  * 설치
  *   1. 시트 → 확장 프로그램 → Apps Script → 이 파일 내용을 붙여넣기
  *   2. 프로젝트 설정(톱니) → 스크립트 속성 → SCAN_KEY 에 원하는 비밀키 입력
  *   3. 배포 → 새 배포 → 유형: 웹 앱, 실행: 나, 액세스: 모든 사용자 → 배포 후 나온 /exec 주소를 앱 설정에 입력
+ *   (선택) 스크립트 속성 GEMINI_API_KEY 에 Gemini API 키를 넣으면 '상품 등록'에서 사진 속 상품번호·상품명을 글자로 읽는다.
  *   (선택) 스크립트 속성 PHOTO_FOLDER_ID 에 드라이브 폴더 id 를 넣으면 그 아래에 상품번호 폴더를 만든다.
  *          비워 두면 내 드라이브에 '코스트코 매장촬영' 폴더를 만들어 쓴다.
  *   이 파일을 고친 뒤에는 배포 → 배포 관리 → 수정 → 버전: 새 버전 으로 다시 배포해야 반영된다.
@@ -26,7 +31,10 @@ var MASTER_TAB = '상품마스터';
 var INBOX_TAB = '스캔수신';
 var INBOX_HEAD = ['수신시각', 'id', '스캔시각', '상품번호', '바코드', '입력', '구분', '상태'];
 var SHOT_TAB = '촬영목록';
-var SHOT_HEAD = ['상품번호', '상품명', '검수상태', '메모', '썸네일', '검수시각', '촬영상태', '촬영장수', '드라이브폴더', '마지막촬영', '현장메모', '올린사진id'];
+var SHOT_HEAD = ['상품번호', '상품명', '검수상태', '메모', '썸네일', '검수시각', '촬영상태', '촬영장수', '드라이브폴더', '마지막촬영', '현장메모', '올린사진id', '가공상태'];
+var REG_TAB = '매장등록';
+var REG_HEAD = ['수신시각', 'id', '등록시각', '상품번호', '바코드', '상품명', '사진장수', '읽은방법'];
+var OCR_MODEL = 'gemini-flash-latest';
 var SHOT_OPEN = { '재촬영': 1, '정보확인': 1 };
 
 function doPost(e) {
@@ -41,6 +49,9 @@ function doPost(e) {
     else if (body.action === 'shot_list') out = shotList_(!!body.all);
     else if (body.action === 'photo_put') out = photoPut_(body);
     else if (body.action === 'shot_note') out = shotNote_(body);
+    else if (body.action === 'catalog') out = catalog_();
+    else if (body.action === 'ocr') out = ocr_(body);
+    else if (body.action === 'reg_put') out = regPut_(body.rows || []);
     else if (body.action === 'ping') out = { ok: true, sheet: SpreadsheetApp.getActive().getName() };
     else throw new Error('unknown action');
   } catch (err) {
@@ -175,6 +186,7 @@ function shotPut_(rows) {
       sh.getRange(row, c['상품명']).setValue(String(r.name || '').slice(0, 120));
       sh.getRange(row, c['검수상태']).setValue(status);
       sh.getRange(row, c['메모']).setValue(String(r.memo || '').slice(0, 500));
+      if (r.have !== undefined) sh.getRange(row, c['가공상태']).setValue(String(r.have || '').slice(0, 100));
       if (thumb) sh.getRange(row, c['썸네일']).setValue(thumb);
       sh.getRange(row, c['검수시각']).setValue(now);
       saved.push(no);
@@ -254,7 +266,8 @@ function photoPut_(b) {
   var mime = /^image\/(jpeg|png|heic|heif|webp)$/.test(String(b.mime)) ? String(b.mime) : 'image/jpeg';
   var ext = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/heic': 'heic', 'image/heif': 'heif', 'image/webp': 'webp' }[mime];
   var at = String(b.at || '').replace(/[^\dT]/g, '').slice(0, 15) || Utilities.formatDate(new Date(), 'Asia/Seoul', "yyyyMMdd'T'HHmmss");
-  var name = no + '_' + at + '_' + id + '.' + ext;
+  var role = String(b.role || '').replace(/[^\w가-힣]/g, '').slice(0, 10);
+  var name = no + '_' + (role ? role + '_' : '') + at + '_' + id + '.' + ext;
   var lock = LockService.getScriptLock();
   lock.waitLock(30000);
   try {
@@ -265,7 +278,6 @@ function photoPut_(b) {
     if (!row) {
       row = sh.getLastRow() + 1;
       sh.getRange(row, c['상품번호']).setNumberFormat('@').setValue(no);
-      sh.getRange(row, c['검수상태']).setValue('재촬영');
     }
     var ids = String(sh.getRange(row, c['올린사진id']).getValue() || '').split(',').filter(String);
     if (ids.indexOf(id) < 0) ids.push(id);
@@ -295,6 +307,100 @@ function shotNote_(b) {
     }
     if (b.done) sh.getRange(row, c['촬영상태']).setValue('확인완료');
     return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+/* ---------- 매장 상품 등록·조회 ---------- */
+
+function catalog_() {
+  var book = SpreadsheetApp.getActive(), by = {};
+  var get = function (no) { no = cleanNo_(no); if (!no) return null; return by[no] = by[no] || { no: no, bc: [] }; };
+  var addBc = function (it, bc) { bc = String(bc || '').replace(/\D/g, ''); if (it && bc && it.bc.indexOf(bc) < 0) it.bc.push(bc); };
+  var m = book.getSheetByName(MASTER_TAB);
+  if (m && m.getLastRow() > 1) {
+    var v = m.getDataRange().getDisplayValues(), h = v[0], col = function (n) { return h.indexOf(n); };
+    var cNo = col('소싱처상품번호'), cSrc = col('소싱처');
+    if (cNo >= 0) for (var i = 1; i < v.length; i++) {
+      if (cSrc >= 0 && String(v[i][cSrc]).toLowerCase() !== 'costco') continue;
+      var it = get(v[i][cNo]); if (!it) continue;
+      var g = function (n) { var k = col(n); return k < 0 ? '' : String(v[i][k]).trim(); };
+      it.sku = g('SKU'); it.mstatus = g('상태'); it.name = g('등록상품명') || g('원본상품명') || it.name || '';
+      it.mainImg = !!g('대표이미지URL');
+      addBc(it, g('바코드'));
+    }
+  }
+  var s = book.getSheetByName(INBOX_TAB);
+  if (s && s.getLastRow() > 1) s.getRange(2, 4, s.getLastRow() - 1, 5).getDisplayValues().forEach(function (r) { if (r[4] !== '취소') addBc(get(r[0]), r[1]); });
+  var t = book.getSheetByName(SHOT_TAB);
+  if (t && t.getLastRow() > 1) {
+    var w = t.getDataRange().getDisplayValues(), hh = w[0];
+    for (var j = 1; j < w.length; j++) {
+      var row = w[j], gg = function (n) { var k = hh.indexOf(n); return k < 0 ? '' : row[k]; };
+      var x = get(gg('상품번호')); if (!x) continue;
+      x.name = x.name || gg('상품명');
+      x.review = gg('검수상태'); x.memo = gg('메모'); x.thumb = gg('썸네일'); x.have = gg('가공상태');
+      x.shots = Number(gg('촬영장수')) || 0; x.note = gg('현장메모'); x.folder = gg('드라이브폴더');
+    }
+  }
+  var r = book.getSheetByName(REG_TAB);
+  if (r && r.getLastRow() > 1) r.getRange(2, 4, r.getLastRow() - 1, 3).getDisplayValues().forEach(function (q) {
+    var y = get(q[0]); if (!y) return; addBc(y, q[1]); y.name = y.name || q[2]; y.reg = (y.reg || 0) + 1;
+  });
+  return { ok: true, at: new Date().toISOString(), items: Object.keys(by).map(function (k) { return by[k]; }) };
+}
+
+function ocr_(b) {
+  var key = PropertiesService.getScriptProperties().getProperty('GEMINI_API_KEY');
+  if (!key) throw new Error('no ocr key');
+  var data = String(b.data || '');
+  if (!data || data.length > 3000000) throw new Error('bad image');
+  var prompt = '코스트코 코리아 매장에서 찍은 사진입니다(상품 바코드면과 한글 표시 스티커, 또는 진열대 가격표). ' +
+    '보이는 그대로만 읽어 JSON 으로 답하세요. 추측하지 말고 안 보이면 빈 문자열.\n' +
+    '{"item_no": 코스트코 상품번호(보통 5~7자리 숫자, 가격표 왼쪽 위나 스티커의 품번), "name": 한글 상품명(용량 포함), "barcode": 바코드 아래 숫자(8~14자리), "price": 가격 숫자}';
+  var res = UrlFetchApp.fetch('https://generativelanguage.googleapis.com/v1beta/models/' + OCR_MODEL + ':generateContent', {
+    method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { 'x-goog-api-key': key },
+    payload: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }, { inline_data: { mime_type: 'image/jpeg', data: data } }] }],
+      generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+    })
+  });
+  if (res.getResponseCode() !== 200) throw new Error('ocr ' + res.getResponseCode());
+  var j = JSON.parse(res.getContentText());
+  var text = (((j.candidates || [])[0] || {}).content || {}).parts;
+  text = text && text[0] && text[0].text || '{}';
+  var o = {};
+  try { o = JSON.parse(text); } catch (e) { o = {}; }
+  return { ok: true, no: cleanNo_(o.item_no), name: String(o.name || '').slice(0, 120), bc: String(o.barcode || '').replace(/\D/g, '').slice(0, 14), price: String(o.price || '').replace(/[^\d]/g, '') };
+}
+
+function regPut_(rows) {
+  var lock = LockService.getScriptLock();
+  lock.waitLock(20000);
+  try {
+    var book = SpreadsheetApp.getActive(), sh = book.getSheetByName(REG_TAB);
+    if (!sh) {
+      sh = book.insertSheet(REG_TAB);
+      sh.getRange(1, 1, 1, REG_HEAD.length).setValues([REG_HEAD]);
+      sh.setFrozenRows(1);
+      sh.getRange('B:E').setNumberFormat('@');
+    }
+    var last = sh.getLastRow(), have = {};
+    if (last > 1) sh.getRange(2, 2, last - 1, 1).getValues().forEach(function (r) { have[String(r[0])] = 1; });
+    var now = new Date(), add = [], saved = [];
+    rows.slice(0, 200).forEach(function (r) {
+      var id = String(r.id || ''), no = cleanNo_(r.no);
+      if (!id || !no) return;
+      if (!have[id]) { add.push([now, id, String(r.at || ''), no, String(r.bc || '').replace(/\D/g, '').slice(0, 14), String(r.name || '').slice(0, 120), Number(r.photos) || 0, String(r.how || '').slice(0, 40)]); have[id] = 1; }
+      saved.push(id);
+    });
+    if (add.length) {
+      var start = sh.getLastRow() + 1;
+      sh.getRange(start, 2, add.length, 4).setNumberFormat('@');
+      sh.getRange(start, 1, add.length, REG_HEAD.length).setValues(add);
+    }
+    return { ok: true, saved: saved };
   } finally {
     lock.releaseLock();
   }
